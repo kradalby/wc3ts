@@ -1,60 +1,61 @@
 {
+  # Inputs are tack pins (.tack/pins.toml); `tack update` moves them.
+  # Placeholders so plain flakes can `follows` them (manic-systems/tack#260);
+  # an https empty file because garnix rejects file:///dev/null.
   inputs = {
-    nixpkgs.url = "nixpkgs/nixpkgs-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
-    flake-checks.url = "github:kradalby/flake-checks";
-    flake-checks.inputs.nixpkgs.follows = "nixpkgs";
-    flake-checks.inputs.flake-utils.follows = "flake-utils";
+    empty = {
+      url = "file+https://raw.githubusercontent.com/NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356/nixos/tests/empty-file";
+      flake = false;
+    };
+    nixpkgs.follows = "empty";
+    go.follows = "empty";
+    flake-utils.follows = "empty";
   };
 
   outputs =
+    { self, ... }@args:
+    let
+      inputs = (import ./.tack) {
+        overrides = args.tackOverrides or { };
+        flakeInputs = args;
+      };
+      inherit (inputs) nixpkgs flake-utils kranix;
+      kn = kranix.lib;
+      callApp = pkgs: kn.callGoApp pkgs inputs.go ./package.nix { };
+      common =
+        pkgs:
+        let
+          package = callApp pkgs;
+        in
+        {
+          inherit pkgs package;
+          inherit (package) pname vendorHash;
+          root = ./.;
+          # go.dev's newest Go; nixpkgs lags it.
+          goSource = inputs.go;
+        };
+    in
     {
-      self,
-      nixpkgs,
-      flake-utils,
-      flake-checks,
-      ...
-    }:
-    flake-utils.lib.eachDefaultSystem (
+      overlays.default = final: _: { wc3ts = callApp final; };
+    }
+    # eachDefaultSystem still lists x86_64-darwin, which nixpkgs 26.11 dropped:
+    # evaluating any output for it throws.
+    // flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
       system:
       let
-        # The Go formatters run against a `go 1.27.0` go.mod. Built with the
-        # default Go (1.26.x) they try to fetch the 1.27 toolchain over the
-        # network, which the Nix sandbox denies, so build them with go_latest.
-        pkgs = import nixpkgs {
-          inherit system;
-          overlays = [
-            (_final: prev: {
-              gofumpt = prev.gofumpt.override {
-                buildGoModule = prev.buildGoLatestModule;
-              };
-              gotools = prev.gotools.override {
-                buildGoModule = prev.buildGoLatestModule;
-                go = prev.go_latest;
-              };
-            })
-          ];
-        };
-        fc = flake-checks.lib;
-        common = {
-          inherit pkgs;
-          root = ./.;
-          pname = "wc3ts";
-          version = "0.0.1";
-          vendorHash = "sha256-03mqrI4Ik6YPL/2Fcjt3/REIfdcdmWbk1BSvRYBE2o4=";
-          goPkg = pkgs.go_latest;
-        };
+        pkgs = nixpkgs.legacyPackages.${system};
+        common' = common pkgs;
+        tools = kn.goDevTools common';
       in
       {
-        packages.default = fc.goBuild common;
+        packages.default = callApp pkgs;
 
-        formatter = fc.formatter common;
+        formatter = kn.formatter common';
 
         checks = {
-          build = fc.goBuild common;
-          gotest = fc.goTest common;
-          golangci-lint = fc.goLint common;
-          formatting = fc.goFormat common;
+          build = callApp pkgs;
+          golangci-lint = kn.goLint common';
+          formatting = kn.goFormat common';
           goreleaser = pkgs.runCommand "goreleaser-check" { nativeBuildInputs = [ pkgs.goreleaser ]; } ''
             cp -r ${self} source
             chmod -R u+w source
@@ -67,13 +68,13 @@
         devShells.default = pkgs.mkShell {
           buildInputs = with pkgs; [
             # Go
-            go_latest
-            gopls # already built with buildGoLatestModule upstream
+            tools.go
+            tools.gopls
 
             # Linting and Formatting
-            golangci-lint # nixpkgs already builds this with Go 1.27
-            gofumpt
-            gotools # provides goimports
+            tools.golangci-lint
+            tools.gofumpt
+            tools.gotools # provides goimports
             golines
             nixfmt
 
@@ -98,6 +99,11 @@
             git
             git-absorb
           ];
+          shellHook = ''
+            # A go.mod ahead of the pinned Go must fail loudly, not download a
+            # toolchain from go.dev outside the store.
+            export GOTOOLCHAIN=local
+          '';
         };
       }
     );
