@@ -5,6 +5,9 @@ import (
 	"runtime/debug"
 )
 
+// version is stamped at build time via -ldflags -X.
+var version = "dev"
+
 // shortCommitLen is the length of the abbreviated commit hash.
 const shortCommitLen = 7
 
@@ -19,7 +22,7 @@ type Info struct {
 // Get returns the build version information.
 func Get() Info {
 	info := Info{
-		Version: "dev",
+		Version: version,
 	}
 
 	bi, ok := debug.ReadBuildInfo()
