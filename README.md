@@ -158,4 +158,4 @@ This project builds upon excellent prior work:
 
 ## License
 
-BSD-3-Clause
+EUPL-1.2. See [LICENSE](LICENSE).

@@ -55,7 +55,7 @@ nfpms:
     homepage: https://github.com/kradalby/wc3ts
     maintainer: Kristoffer Dalby <kristoffer@dalby.cc>
     description: Warcraft III LAN game proxy over Tailscale
-    license: BSD-3-Clause
+    license: EUPL-1.2
     formats:
       - deb
       - rpm
